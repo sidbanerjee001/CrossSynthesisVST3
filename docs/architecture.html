@@ -1,0 +1,897 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ResoFilter — signal flow</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #12141a;
+    --panel: #1a1e26;
+    --panel-2: #1f242e;
+    --panel-border: #2a2f3a;
+    --ink: #e9e7e1;
+    --ink-dim: #8d92a0;
+    --ink-faint: #5b6070;
+    --carrier: #5fc9dd;
+    --carrier-dim: #3a7f8f;
+    --modulator: #f0a94e;
+    --modulator-dim: #a3773a;
+    --result: #b98ee8;
+    --result-dim: #7c619c;
+    --state-ready: #6fcf7a;
+    --state-pending: #5b6070;
+    --rule: #262b35;
+    --code-bg: #0e1015;
+    --shadow: 0 1px 0 rgba(255,255,255,0.03) inset, 0 8px 24px rgba(0,0,0,0.35);
+  }
+
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #eef0f3;
+      --panel: #ffffff;
+      --panel-2: #f5f6f8;
+      --panel-border: #d7dbe2;
+      --ink: #181b21;
+      --ink-dim: #565c6b;
+      --ink-faint: #8a90a0;
+      --carrier: #0d7f96;
+      --carrier-dim: #bfe6ec;
+      --modulator: #a3670f;
+      --modulator-dim: #f0dcb8;
+      --result: #7343a8;
+      --result-dim: #e2d3f2;
+      --state-ready: #23823a;
+      --state-pending: #9096a3;
+      --rule: #e1e4ea;
+      --code-bg: #10131a;
+      --shadow: 0 1px 0 rgba(255,255,255,0.6) inset, 0 8px 20px rgba(20,25,35,0.08);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12141a; --panel: #1a1e26; --panel-2: #1f242e; --panel-border: #2a2f3a;
+    --ink: #e9e7e1; --ink-dim: #8d92a0; --ink-faint: #5b6070;
+    --carrier: #5fc9dd; --carrier-dim: #3a7f8f; --modulator: #f0a94e; --modulator-dim: #a3773a;
+    --result: #b98ee8; --result-dim: #7c619c; --state-ready: #6fcf7a; --state-pending: #5b6070;
+    --rule: #262b35; --code-bg: #0e1015; --shadow: 0 1px 0 rgba(255,255,255,0.03) inset, 0 8px 24px rgba(0,0,0,0.35);
+  }
+  :root[data-theme="light"] {
+    --bg: #eef0f3; --panel: #ffffff; --panel-2: #f5f6f8; --panel-border: #d7dbe2;
+    --ink: #181b21; --ink-dim: #565c6b; --ink-faint: #8a90a0;
+    --carrier: #0d7f96; --carrier-dim: #bfe6ec; --modulator: #a3670f; --modulator-dim: #f0dcb8;
+    --result: #7343a8; --result-dim: #e2d3f2; --state-ready: #23823a; --state-pending: #9096a3;
+    --rule: #e1e4ea; --code-bg: #10131a; --shadow: 0 1px 0 rgba(255,255,255,0.6) inset, 0 8px 20px rgba(20,25,35,0.08);
+  }
+
+  * { box-sizing: border-box; }
+  html { color-scheme: light dark; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection { background: var(--result-dim); color: var(--ink); }
+
+  .mono {
+    font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", monospace;
+  }
+
+  a { color: var(--carrier); text-decoration-color: var(--carrier-dim); }
+
+  /* ---------- Shell ---------- */
+  .shell {
+    display: grid;
+    grid-template-columns: 232px minmax(0, 1fr);
+    max-width: 1180px;
+    margin: 0 auto;
+  }
+  @media (max-width: 900px) {
+    .shell { grid-template-columns: 1fr; }
+  }
+
+  nav.rail {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100vh;
+    overflow-y: auto;
+    padding: 40px 20px 40px 32px;
+    border-right: 1px solid var(--rule);
+  }
+  @media (max-width: 900px) {
+    nav.rail { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--rule); padding: 24px 20px; }
+  }
+  .rail-mark {
+    font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    color: var(--ink-faint);
+    text-transform: uppercase;
+    margin-bottom: 22px;
+  }
+  .rail-mark b { color: var(--ink-dim); }
+  .rail ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    counter-reset: railstep;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .rail li { counter-increment: railstep; }
+  .rail a {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    padding: 7px 8px;
+    border-radius: 4px;
+    color: var(--ink-dim);
+    text-decoration: none;
+    font-size: 13.5px;
+  }
+  .rail a:hover { background: var(--panel-2); color: var(--ink); }
+  .rail a::before {
+    content: counter(railstep, decimal-leading-zero);
+    font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+    font-size: 11px;
+    color: var(--ink-faint);
+    font-variant-numeric: tabular-nums;
+  }
+
+  main {
+    padding: 56px 40px 120px;
+    min-width: 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 40px 20px 80px; }
+  }
+
+  .col {
+    max-width: 700px;
+  }
+
+  /* ---------- Header ---------- */
+  header.hero {
+    max-width: 700px;
+    margin-bottom: 56px;
+  }
+  .kicker {
+    font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+    font-size: 11.5px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--modulator);
+    margin: 0 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .kicker::after { content: ""; height: 1px; flex: 1; background: var(--rule); }
+  h1 {
+    font-size: 34px;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    margin: 0 0 16px;
+    text-wrap: balance;
+  }
+  .lede {
+    font-size: 17px;
+    color: var(--ink-dim);
+    margin: 0;
+    max-width: 60ch;
+  }
+  .lede strong { color: var(--ink); font-weight: 600; }
+
+  /* ---------- Sections ---------- */
+  section { max-width: 700px; margin-bottom: 64px; scroll-margin-top: 24px; }
+  section > .breakout { max-width: none; }
+  h2 {
+    font-size: 22px;
+    letter-spacing: -0.005em;
+    margin: 0 0 6px;
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+  h2 .num {
+    font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+    font-size: 13px;
+    color: var(--ink-faint);
+    font-weight: 400;
+  }
+  h3 {
+    font-size: 15.5px;
+    margin: 28px 0 10px;
+    color: var(--ink);
+  }
+  .dek {
+    color: var(--ink-dim);
+    font-size: 14.5px;
+    margin: 0 0 24px;
+    max-width: 62ch;
+  }
+  p { margin: 0 0 14px; font-size: 15px; }
+  p.tight { margin-bottom: 6px; }
+  ul, ol.steps { margin: 0 0 14px; padding-left: 22px; }
+  li { margin-bottom: 6px; font-size: 15px; }
+
+  code {
+    font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", monospace;
+    font-size: 0.87em;
+    background: var(--panel-2);
+    border: 1px solid var(--panel-border);
+    border-radius: 4px;
+    padding: 0.05em 0.4em;
+    color: var(--result);
+  }
+
+  .c-carrier { color: var(--carrier); font-weight: 600; }
+  .c-modulator { color: var(--modulator); font-weight: 600; }
+  .c-result { color: var(--result); font-weight: 600; }
+
+  /* ---------- Panels (rack modules) ---------- */
+  .panel {
+    position: relative;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    box-shadow: var(--shadow);
+    padding: 30px 24px 24px;
+    margin: 18px 0 24px;
+  }
+  .panel-tab {
+    position: absolute;
+    top: -11px;
+    left: 18px;
+    background: var(--bg);
+    padding: 0 8px;
+    font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+    font-size: 10.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+  }
+  .panel > :last-child { margin-bottom: 0; }
+
+  /* ---------- Code block ---------- */
+  .code-block {
+    background: var(--code-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    overflow-x: auto;
+    margin: 14px 0 20px;
+  }
+  .code-block .file {
+    font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+    font-size: 11px;
+    color: var(--ink-faint);
+    padding: 9px 16px;
+    border-bottom: 1px solid var(--panel-border);
+    letter-spacing: 0.02em;
+  }
+  .code-block pre {
+    margin: 0;
+    padding: 14px 16px 16px;
+    font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", monospace;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--ink);
+    white-space: pre;
+  }
+  .code-block .cm { color: var(--ink-faint); }
+  .code-block .kw { color: var(--result); }
+  .code-block .hi-carrier { color: var(--carrier); }
+  .code-block .hi-modulator { color: var(--modulator); }
+
+  /* ---------- Module map ---------- */
+  .modmap {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+  }
+  @media (max-width: 560px) { .modmap { grid-template-columns: 1fr; } }
+  .modcard {
+    border: 1px solid var(--panel-border);
+    background: var(--panel);
+    border-radius: 8px;
+    padding: 16px 16px 18px;
+  }
+  .modcard .name {
+    font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  .modcard .role {
+    font-size: 11.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    margin-bottom: 10px;
+  }
+  .modcard p { font-size: 13.5px; color: var(--ink-dim); margin: 0; }
+  .modmap-arrows {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 40px;
+    color: var(--ink-faint);
+    font-size: 18px;
+  }
+  @media (max-width: 560px) { .modmap-arrows { display: none; } }
+
+  /* ---------- Steps ---------- */
+  ol.steps { list-style: none; padding: 0; margin: 16px 0 20px; counter-reset: step; }
+  ol.steps > li {
+    counter-increment: step;
+    display: grid;
+    grid-template-columns: 26px 1fr;
+    gap: 12px;
+    padding: 10px 0;
+    border-top: 1px solid var(--rule);
+  }
+  ol.steps > li:first-child { border-top: none; }
+  ol.steps > li::before {
+    content: counter(step);
+    font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+    font-size: 12px;
+    color: var(--ink-faint);
+    background: var(--panel-2);
+    border: 1px solid var(--panel-border);
+    border-radius: 50%;
+    width: 22px; height: 22px;
+    display: flex; align-items: center; justify-content: center;
+    font-variant-numeric: tabular-nums;
+  }
+  ol.steps > li > div { padding-top: 1px; }
+  ol.steps .step-title { font-weight: 600; font-size: 14.5px; margin-bottom: 2px; }
+  ol.steps .step-body { font-size: 14px; color: var(--ink-dim); }
+
+  .callout {
+    border-left: 3px solid var(--modulator);
+    background: var(--panel);
+    border-radius: 0 8px 8px 0;
+    padding: 14px 16px;
+    margin: 18px 0;
+    font-size: 14px;
+  }
+  .callout .callout-label {
+    font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+    font-size: 10.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--modulator);
+    margin-bottom: 6px;
+    display: block;
+  }
+  .callout p:last-child { margin-bottom: 0; }
+
+  /* ---------- Ring diagram ---------- */
+  .ring-wrap { display: flex; align-items: center; gap: 28px; flex-wrap: wrap; }
+  .ring {
+    --n: 4;
+    position: relative;
+    width: 190px;
+    height: 190px;
+    border-radius: 50%;
+    flex: none;
+  }
+  .ring-seg {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+  }
+  .ring-legend { flex: 1; min-width: 220px; }
+  .ring-legend .row { display: flex; align-items: center; gap: 9px; font-size: 13px; margin-bottom: 7px; color: var(--ink-dim); }
+  .swatch { width: 11px; height: 11px; border-radius: 3px; flex: none; }
+
+  /* ---------- Timeline grid (overlap-add) ---------- */
+  .timeline-scroll { overflow-x: auto; padding-bottom: 6px; }
+  .timeline {
+    display: grid;
+    grid-auto-rows: 34px;
+    gap: 6px 3px;
+    min-width: 640px;
+    font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+    font-size: 11px;
+  }
+  .tl-axis {
+    display: grid;
+    grid-column: 2 / -1;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 3px;
+    align-items: end;
+    padding-bottom: 4px;
+    color: var(--ink-faint);
+  }
+  .tl-axis span { text-align: center; font-variant-numeric: tabular-nums; }
+  .tl-row-label {
+    display: flex;
+    align-items: center;
+    color: var(--ink-faint);
+    white-space: nowrap;
+    padding-right: 6px;
+  }
+  .tl-frame {
+    grid-column: span 4;
+    border-radius: 6px;
+    position: relative;
+    background: linear-gradient(90deg,
+      color-mix(in srgb, var(--fc) 8%, transparent) 0%,
+      color-mix(in srgb, var(--fc) 65%, transparent) 50%,
+      color-mix(in srgb, var(--fc) 8%, transparent) 100%);
+    border: 1px solid color-mix(in srgb, var(--fc) 55%, transparent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink);
+  }
+  .tl-cell {
+    border: 1px dashed var(--panel-border);
+    border-radius: 5px;
+  }
+  .tl-finish {
+    grid-column: span 1;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--state-ready) 22%, transparent);
+    border: 1px solid var(--state-ready);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--state-ready);
+    font-weight: 600;
+  }
+
+  /* ---------- Tables ---------- */
+  .table-scroll { overflow-x: auto; }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 13px;
+    min-width: 560px;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--rule);
+    white-space: nowrap;
+  }
+  th {
+    font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+    font-size: 10.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    font-weight: 500;
+  }
+  td { font-variant-numeric: tabular-nums; color: var(--ink-dim); }
+  td.emph { color: var(--ink); font-weight: 600; }
+  td.mono, th.mono { font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace; }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 20px;
+    font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+  }
+  .pill-ready { background: color-mix(in srgb, var(--state-ready) 18%, transparent); color: var(--state-ready); border: 1px solid color-mix(in srgb, var(--state-ready) 45%, transparent); }
+  .pill-pending { background: var(--panel-2); color: var(--ink-faint); border: 1px solid var(--panel-border); }
+
+  /* ---------- Glossary ---------- */
+  .glossary dt {
+    font-family: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+    margin-top: 14px;
+  }
+  .glossary dd {
+    margin: 3px 0 0;
+    font-size: 13.5px;
+    color: var(--ink-dim);
+  }
+
+  footer {
+    max-width: 700px;
+    padding-top: 24px;
+    border-top: 1px solid var(--rule);
+    color: var(--ink-faint);
+    font-size: 12.5px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    a, .rail a { transition: background 120ms ease, color 120ms ease; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <nav class="rail">
+    <div class="rail-mark">ResoFilter <b>/ signal&nbsp;flow</b></div>
+    <ol>
+      <li><a href="#mental-model">Mental model</a></li>
+      <li><a href="#files">Where the logic lives</a></li>
+      <li><a href="#sizes">Block vs. window</a></li>
+      <li><a href="#persample">The per-sample loop</a></li>
+      <li><a href="#hop">The hop pipeline</a></li>
+      <li><a href="#overlap">Overlap-add, precisely</a></li>
+      <li><a href="#walkthrough">First 8 hops, traced</a></li>
+      <li><a href="#alpha">Where alpha comes from</a></li>
+      <li><a href="#caveats">Known sharp edges</a></li>
+      <li><a href="#glossary">Glossary</a></li>
+    </ol>
+  </nav>
+
+  <main>
+    <div class="col">
+      <header class="hero">
+        <p class="kicker">System logic — not the DSP</p>
+        <h1>How ResoFilter's cross-synthesis pipeline actually wires together</h1>
+        <p class="lede">You know what cepstral cross-synthesis does. This is about the plumbing around it:
+        how raw per-sample audio becomes a windowed frame, how <code>cross_synthesize</code> gets called on a schedule
+        instead of every sample, and how its output gets stitched back into a continuous signal without clicking.</p>
+      </header>
+    </div>
+
+    <section id="mental-model">
+      <h2><span class="num">01</span>Mental model</h2>
+      <p class="dek">One sentence, then the rest of this page unpacks it.</p>
+      <p>Every sample, the plugin <span class="c-carrier">reads one output sample</span> that was computed several
+      milliseconds ago, and <span class="c-modulator">writes one input sample</span> into a pair of accumulators. Every
+      <code>blockSize</code> samples, those accumulators flush into a pair of ring buffers, and — once both rings are
+      full of real audio — the last four blocks get windowed, cross-synthesized, and folded into a persistent
+      overlap-add accumulator, which is where the next batch of output samples comes from. Nothing in
+      <code>processBlock</code> waits: input capture, DSP, and output playback are three independent conveyor belts
+      running at different rates, connected only through buffers.</p>
+    </section>
+
+    <section id="files">
+      <h2><span class="num">02</span>Where the logic lives</h2>
+      <p class="dek">Three files, three jobs. Only one of them knows what a "sample rate" is.</p>
+      <div class="modmap">
+        <div class="modcard">
+          <div class="name">PluginProcessor.*</div>
+          <div class="role">Orchestration</div>
+          <p>Owns every buffer and counter. Decides <em>when</em> to call things. Talks to JUCE (host I/O, parameters).
+          Has no idea what a cepstrum is.</p>
+        </div>
+        <div class="modcard">
+          <div class="name">ring_buffer.h</div>
+          <div class="role">Generic plumbing</div>
+          <p><code>add_block</code>, <code>unwrap_ring</code> — index arithmetic for treating a flat
+          <code>std::vector</code> as a circular buffer. No audio-specific meaning.</p>
+        </div>
+        <div class="modcard">
+          <div class="name">dsp.h</div>
+          <div class="role">The math</div>
+          <p><code>cross_synthesize</code>, <code>FFT</code>, cepstral helpers. Pure functions: buffer in, buffer out.
+          Never touches JUCE or ring indices.</p>
+        </div>
+      </div>
+      <p style="margin-top:14px; font-size:13.5px; color:var(--ink-faint);">PluginProcessor is the only file that
+      understands time. ring_buffer.h understands <em>position</em>. dsp.h understands neither — it just transforms
+      whatever window it's handed.</p>
+    </section>
+
+    <section id="sizes">
+      <h2><span class="num">03</span>Block size vs. analysis window</h2>
+      <p class="dek">Two different lengths get conflated a lot in STFT code. Here they're kept explicit as two different buffers.</p>
+      <p><code class="mono">blockSize</code> is whatever the host hands <code>prepareToPlay</code> as
+      <code>samplesPerBlock</code> — the granularity at which new audio arrives and processed audio leaves.
+      <code class="mono">ringBufferSize</code> is fixed at <code>4 × blockSize</code> — the width of the window
+      <code>cross_synthesize</code> actually sees. The ratio isn't arbitrary: at a hop of one block per
+      four-block window, the analysis is running at <strong>75% overlap</strong>, which is exactly the overlap a Hann
+      window needs to satisfy the COLA (constant-overlap-add) identity — the reconstruction sums back to a constant
+      gain with no extra correction needed beyond the per-sample normalization described in §6.</p>
+
+      <div class="panel">
+        <span class="panel-tab">Fig. 1 — the ring, one instant</span>
+        <div class="ring-wrap">
+          <svg class="ring" viewBox="0 0 190 190" role="img" aria-label="Ring buffer divided into four blocks, one marked as the oldest / insertion point">
+            <circle cx="95" cy="95" r="80" fill="none" stroke="var(--panel-border)" stroke-width="1"/>
+            <path d="M95 95 L95 15 A80 80 0 0 1 175 95 Z" fill="color-mix(in srgb, var(--carrier) 30%, transparent)" stroke="var(--carrier)" stroke-width="1.5"/>
+            <path d="M95 95 L175 95 A80 80 0 0 1 95 175 Z" fill="color-mix(in srgb, var(--carrier) 18%, transparent)" stroke="var(--carrier-dim)" stroke-width="1"/>
+            <path d="M95 95 L95 175 A80 80 0 0 1 15 95 Z" fill="color-mix(in srgb, var(--carrier) 10%, transparent)" stroke="var(--carrier-dim)" stroke-width="1"/>
+            <path d="M95 95 L15 95 A80 80 0 0 1 95 15 Z" fill="color-mix(in srgb, var(--modulator) 24%, transparent)" stroke="var(--modulator)" stroke-width="1.5"/>
+            <text x="130" y="55" fill="var(--ink)" font-size="11" font-family="ui-monospace, monospace">newest</text>
+            <text x="42" y="55" fill="var(--modulator)" font-size="11" font-family="ui-monospace, monospace">oldest</text>
+            <circle cx="95" cy="95" r="3" fill="var(--ink-dim)"/>
+          </svg>
+          <div class="ring-legend">
+            <div class="row"><span class="swatch" style="background:var(--modulator)"></span><code class="mono">signalInsertionIdx</code> points at the <strong>oldest</strong> block — the one about to be overwritten by the next <code>add_block</code> call, and the read origin for <code>unwrap_ring</code>.</div>
+            <div class="row"><span class="swatch" style="background:var(--carrier)"></span>Each quarter is one <code>blockSize</code>-sample slice, most recent clockwise.</div>
+            <div class="row"><span class="swatch" style="background:var(--ink-faint)"></span>The ring never physically shifts — only the index rotates. <code>unwrap_ring</code> is what makes it look linear to <code>cross_synthesize</code>.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="persample">
+      <h2><span class="num">04</span>The per-sample loop</h2>
+      <p class="dek"><code>processBlock</code> runs this exact sequence once per sample, for however many samples the host handed over.</p>
+
+      <ol class="steps">
+        <li><div>
+          <div class="step-title">Read the queued output sample</div>
+          <div class="step-body">Pull <code class="mono">outputQueue[outputReadIdx]</code>, then increment the index. This value was computed one hop ago — see §7 for exactly how stale.</div>
+        </div></li>
+        <li><div>
+          <div class="step-title">Downmix and accumulate the <span class="c-carrier">carrier</span></div>
+          <div class="step-body">Average <code>mainInput</code>'s channels to mono, write into <code class="mono">signalAccumulator[signalAccumulatorFill]</code>, advance the fill counter.</div>
+        </div></li>
+        <li><div>
+          <div class="step-title">If that filled a block, commit it to the ring</div>
+          <div class="step-body"><code>add_block(signalRingBuffer, signalInsertionIdx, …)</code> — copies the accumulator in, rotates the insertion index by one block, and flips <code class="mono">signalPrimed</code> once four blocks have ever been written.</div>
+        </div></li>
+        <li><div>
+          <div class="step-title">Repeat 2–3 for the <span class="c-modulator">modulator</span> (sidechain)</div>
+          <div class="step-body">Same accumulate → commit sequence, independent counters, same <code class="mono">blockSize</code> cadence — they always fill in lockstep because both are driven by the same loop.</div>
+        </div></li>
+        <li><div>
+          <div class="step-title">If both blocks just committed <em>and</em> both rings are primed → run the hop pipeline</div>
+          <div class="step-body">Described in full in §5. This is the only place <code>cross_synthesize</code> is ever called.</div>
+        </div></li>
+        <li><div>
+          <div class="step-title">Write the output sample from step 1</div>
+          <div class="step-body">Deliberately last.</div>
+        </div></li>
+      </ol>
+
+      <div class="callout">
+        <span class="callout-label">Why the write is last</span>
+        <p>ResoFilter is an in-place effect — main input and main output share the same channel layout, so most hosts
+        alias <code>mainOutput</code> onto the same memory as <code>mainInput</code>. Writing the output sample before
+        reading <code>mainInput.getSample(c, i)</code> for the same index would silently overwrite the very sample
+        being downmixed for capture. The sidechain bus lives in separate channels, so it isn't at risk — but the
+        ordering guards the main bus specifically.</p>
+      </div>
+    </section>
+
+    <section id="hop">
+      <h2><span class="num">05</span>The hop pipeline</h2>
+      <p class="dek">Runs once every <code>blockSize</code> samples — never per-sample, never per-host-callback.</p>
+
+      <div class="code-block">
+        <div class="file mono">Source/PluginProcessor.cpp — inside the primed branch</div>
+        <pre><span class="cm">// 1. Read the last 4 blocks out of each ring, oldest-first</span>
+auto srcWindow       = <span class="hi-carrier">unwrap_ring</span>(signalRingBuffer, signalInsertionIdx);
+auto sidechainWindow = <span class="hi-modulator">unwrap_ring</span>(sidechainRingBuffer, sidechainInsertionIdx);
+
+<span class="cm">// 2. Taper the edges (see Fig. 2) before it ever reaches an FFT</span>
+srcWindow[s]       *= analysisWindow[s];
+sidechainWindow[s] *= analysisWindow[s];
+
+<span class="cm">// 3. The one call this whole file exists to set up</span>
+auto spectrum = <span class="kw">cross_synthesize</span>(srcWindow, sidechainWindow,
+                                   ringSize, sampleRate, cutoffPitchHz, alpha);
+
+<span class="cm">// 4. Back to time domain, then overlap-add + drain (§6)</span>
+auto timeDomain = FFT(spectrum, ringSize, <span class="kw">true</span>);</pre>
+      </div>
+
+      <p>Step 2 is new relative to a naive wiring: <code>cross_synthesize</code> takes a raw time-domain window and does
+      its own FFT internally — it has no idea it's being fed a sliding window, so nothing stops the region right at
+      the block edges from leaking energy across the whole spectrum. Multiplying by a Hann taper first keeps the
+      cepstral envelope estimate honest, and — because the taper is exactly what makes overlap-add reconstruct at
+      constant gain — it's also load-bearing for §6, not just a quality nicety.</p>
+
+      <div class="panel">
+        <span class="panel-tab">Fig. 2 — the taper actually applied</span>
+        <svg viewBox="0 0 640 90" width="100%" height="90" preserveAspectRatio="none" role="img" aria-label="Hann window curve, zero at both edges, peak of 1 in the middle">
+          <line x1="0" y1="80" x2="640" y2="80" stroke="var(--rule)" stroke-width="1"/>
+          <path d="M0,80 C 80,80 100,4 320,4 C 540,4 560,80 640,80" fill="none" stroke="var(--result)" stroke-width="2"/>
+          <text x="4" y="70" fill="var(--ink-faint)" font-size="10" font-family="ui-monospace, monospace">n = 0</text>
+          <text x="596" y="70" fill="var(--ink-faint)" font-size="10" font-family="ui-monospace, monospace">n = N</text>
+          <text x="298" y="16" fill="var(--ink-faint)" font-size="10" font-family="ui-monospace, monospace">peak = 1</text>
+        </svg>
+        <p style="margin:10px 0 0; font-size:13px; color:var(--ink-dim);"><code class="mono">w[n] = 0.5 − 0.5·cos(2πn/N)</code>
+        — the <em>periodic</em> form (N in the denominator, not N−1). Using N−1 would break the exact-COLA property
+        the normalization in §6 relies on.</p>
+      </div>
+    </section>
+
+    <section id="overlap">
+      <h2><span class="num">06</span>Overlap-add, precisely</h2>
+      <p class="dek">The part that was missing before and caused the clicking. Four windows touch every sample; none of them individually <em>is</em> the output.</p>
+
+      <p>Because the analysis window is 4 blocks wide and the hop is 1 block, any given block of audio sits inside
+      <strong>four consecutive windows</strong> before it ages out of the ring. Each of those four hops contributes a
+      windowed estimate of that block to a persistent accumulator; only once all four have landed is a block
+      "finished" and safe to emit.</p>
+
+      <div class="panel">
+        <span class="panel-tab">Fig. 3 — four windows sharing block 4</span>
+        <div class="timeline-scroll">
+          <div class="timeline" style="grid-template-columns: 90px repeat(11, 1fr);">
+            <div></div>
+            <div class="tl-axis">
+              <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span>
+            </div>
+
+            <div class="tl-row-label">hop 4 window</div>
+            <div style="grid-column: 2 / span 11; display:grid; grid-template-columns: repeat(11,1fr); gap:3px;">
+              <div class="tl-frame" style="--fc:var(--carrier); grid-column: 1 / span 4;">blocks 1–4</div>
+            </div>
+
+            <div class="tl-row-label">hop 5 window</div>
+            <div style="grid-column: 2 / span 11; display:grid; grid-template-columns: repeat(11,1fr); gap:3px;">
+              <div class="tl-frame" style="--fc:var(--modulator); grid-column: 2 / span 4;">blocks 2–5</div>
+            </div>
+
+            <div class="tl-row-label">hop 6 window</div>
+            <div style="grid-column: 2 / span 11; display:grid; grid-template-columns: repeat(11,1fr); gap:3px;">
+              <div class="tl-frame" style="--fc:var(--result); grid-column: 3 / span 4;">blocks 3–6</div>
+            </div>
+
+            <div class="tl-row-label">hop 7 window</div>
+            <div style="grid-column: 2 / span 11; display:grid; grid-template-columns: repeat(11,1fr); gap:3px;">
+              <div class="tl-frame" style="--fc:var(--carrier); grid-column: 4 / span 4;">blocks 4–7</div>
+            </div>
+
+            <div class="tl-row-label" style="margin-top:4px; font-weight:600; color:var(--ink);">block 4 finished →</div>
+            <div style="grid-column: 2 / span 11; display:grid; grid-template-columns: repeat(11,1fr); gap:3px; margin-top:4px;">
+              <div class="tl-finish" style="grid-column: 4;">✓ ×4</div>
+            </div>
+          </div>
+        </div>
+        <p style="margin:14px 0 0; font-size:13px; color:var(--ink-dim);">Block 4 appears in the hop-4 window (as the
+        newest, lowest-taper sample), then hop 5, hop 6, and finally hop 7 (as the oldest sample, about to be evicted).
+        Only after hop 7's contribution lands does block 4 have all four pieces and get read out.</p>
+      </div>
+
+      <h3>The mechanics, in code terms</h3>
+      <p>Both accumulators are addressed with the <em>same rotating index</em> as the input ring — <code
+      class="mono">signalInsertionIdx</code> is reused, not duplicated — so a contribution and its eventual read-out
+      always land on the same physical slot without any extra bookkeeping:</p>
+
+      <div class="code-block">
+        <div class="file mono">Source/PluginProcessor.cpp</div>
+        <pre><span class="cm">// Add this hop's contribution at the correct rotating position</span>
+<span class="kw">for</span> (s = 0; s &lt; ringSize; ++s) {
+    idx = (signalInsertionIdx + s) % ringSize;
+    outputAccumulator[idx]    += timeDomain[s];
+    windowSumAccumulator[idx] += analysisWindow[s];
+}
+
+<span class="cm">// The oldest blockSize slots have now received their 4th and final</span>
+<span class="cm">// contribution -- normalize by however much window weight actually</span>
+<span class="cm">// landed there, then clear the slot for reuse 4 hops from now.</span>
+<span class="kw">for</span> (s = 0; s &lt; blockSize; ++s) {
+    idx = (signalInsertionIdx + s) % ringSize;
+    outputQueue[s] = outputAccumulator[idx] / windowSumAccumulator[idx];
+    outputAccumulator[idx] = 0;
+    windowSumAccumulator[idx] = 0;
+}</pre>
+      </div>
+
+      <p><code class="mono">windowSumAccumulator</code> is what makes this robust rather than just "usually right": it
+      tracks exactly how much Hann weight has actually landed on each slot, so dividing by it gives an unbiased result
+      whether a slot got the full four contributions (steady state) or only one or two (the first few hops after
+      start — see §7). There's no separate warm-up special case; the normalization is self-correcting by
+      construction.</p>
+    </section>
+
+    <section id="walkthrough">
+      <h2><span class="num">07</span>First 8 hops, traced</h2>
+      <p class="dek">Concrete numbers, so "latency" and "ramp-up" stop being abstractions. 1 hop = 1 <code>blockSize</code>-sample chunk.</p>
+
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>hop</th><th class="mono">signalPrimed</th><th>window (blocks)</th><th>cross-synth runs?</th><th>samples audible <em>during</em> this hop</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="emph">1</td><td><span class="pill pill-pending">false</span></td><td class="mono">—</td><td>no</td><td class="mono">silence</td></tr>
+            <tr><td class="emph">2</td><td><span class="pill pill-pending">false</span></td><td class="mono">—</td><td>no</td><td class="mono">silence</td></tr>
+            <tr><td class="emph">3</td><td><span class="pill pill-pending">false</span></td><td class="mono">—</td><td>no</td><td class="mono">silence</td></tr>
+            <tr><td class="emph">4</td><td><span class="pill pill-ready">true (just now)</span></td><td class="mono">1–4</td><td>yes — 1st call</td><td class="mono">silence</td></tr>
+            <tr><td class="emph">5</td><td><span class="pill pill-ready">true</span></td><td class="mono">2–5</td><td>yes</td><td class="mono">block 1 · 1 contribution</td></tr>
+            <tr><td class="emph">6</td><td><span class="pill pill-ready">true</span></td><td class="mono">3–6</td><td>yes</td><td class="mono">block 2 · 2 contributions</td></tr>
+            <tr><td class="emph">7</td><td><span class="pill pill-ready">true</span></td><td class="mono">4–7</td><td>yes</td><td class="mono">block 3 · 3 contributions</td></tr>
+            <tr><td class="emph">8</td><td><span class="pill pill-ready">true</span></td><td class="mono">5–8</td><td>yes</td><td class="mono">block 4 · <strong>4 contributions — steady state</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Two numbers worth remembering:</p>
+      <ul>
+        <li><strong>Silence for exactly <code class="mono">4 × blockSize</code> samples</strong> (= the ring buffer size) — nothing can be computed before a full window of real audio exists. This is a hard floor, not a bug.</li>
+        <li><strong>A further <code class="mono">3 × blockSize</code> samples of ramp-up</strong> — real audio, but built from progressively fewer than 4 overlapping estimates, so it's a little more tapered/noisier than steady state. By sample <code class="mono">7 × blockSize</code>, every output sample has the full 4-way overlap.</li>
+      </ul>
+
+      <div class="callout">
+        <span class="callout-label">Why hop <em>n</em>'s samples play during hop <em>n+1</em></span>
+        <p><code class="mono">outputQueue</code> is refilled at the <em>end</em> of a hop (once the input accumulator
+        completes), but by then that hop's own samples have already been read from the <em>previous</em> fill
+        (step 1 in §4 runs before step 5). So each hop always drains the block that the <em>prior</em> hop produced —
+        one block of pure plumbing delay on top of the four blocks of unavoidable analysis latency.</p>
+      </div>
+    </section>
+
+    <section id="alpha">
+      <h2><span class="num">08</span>Where alpha comes from</h2>
+      <p class="dek">One parameter, one read per host callback, one straight line to the DSP.</p>
+      <div class="code-block">
+        <div class="file mono">Source/PluginProcessor.cpp — processBlock, before the sample loop</div>
+        <pre><span class="kw">const</span> <span class="kw">float</span> alpha = juce::jlimit(0.0f, 1.0f,
+    (*apvts.getRawParameterValue(ParamIDs::amount)) / 100.0f);</pre>
+      </div>
+      <p>The <code class="mono">"amount"</code> parameter is a 0–100 float exposed to the host as a percentage. Divided
+      by 100 and clamped, it becomes <code class="mono">alpha</code> — passed straight through to every
+      <code>cross_synthesize</code> call for that host callback. <code class="mono">alpha = 0</code> is pure
+      <span class="c-carrier">carrier</span> (no cross-synthesis at all); <code class="mono">alpha = 1</code> replaces
+      the carrier's spectral envelope entirely with the <span class="c-modulator">modulator</span>'s, while keeping
+      the carrier's phase and fine (pitch) structure. It's read once per callback, not once per hop — if a callback
+      spans a hop boundary mid-block, that hop uses whatever value was current at the top of the callback.</p>
+    </section>
+
+    <section id="caveats">
+      <h2><span class="num">09</span>Known sharp edges</h2>
+      <p class="dek">Things that work today but are worth knowing about before they bite.</p>
+      <ul>
+        <li><strong>Latency isn't reported.</strong> <code>getLatencySamples()</code> still returns the base-class
+        default. Hosts won't time-align this plugin's output against other tracks, even though §7 shows a real,
+        computable delay.</li>
+        <li><strong>Power-of-two assumption.</strong> <code>cross_synthesize</code>'s internal FFT requires
+        <code class="mono">ringBufferSize</code> (4× the host's block size) to be a power of two. There's a
+        <code>jassert</code> in <code>prepareToPlay</code> that catches this in debug builds; a host that hands over a
+        non-power-of-two block size (some do, especially at unusual sample rates) will silently misbehave in release.</li>
+        <li><strong><code class="mono">cutoffPitchHz</code> is hardcoded</strong> to 100 Hz in <code>PluginProcessor.cpp</code>
+        — no UI control yet, even though it directly sets how much of the cepstrum gets blended.</li>
+        <li><strong>Mono in, mono-ish out.</strong> Both the carrier and modulator are downmixed to mono before
+        analysis, and the single processed channel is duplicated to every output channel — stereo width from the
+        original signal isn't preserved.</li>
+        <li><strong><code>dsp.h</code> allocates per hop.</strong> <code>cross_synthesize</code>, <code>FFT</code>, and
+        the cepstral helpers each build several <code>std::vector</code>s internally. That's not strictly real-time-safe,
+        but it's inherent to the given DSP implementation, not something introduced by the wiring in this document.</li>
+      </ul>
+    </section>
+
+    <section id="glossary">
+      <h2><span class="num">10</span>Glossary</h2>
+      <p class="dek">Every buffer and counter this page mentions, in one place.</p>
+      <dl class="glossary">
+        <dt>blockSize</dt>
+        <dd>Samples per host callback (from <code>prepareToPlay</code>'s <code>samplesPerBlock</code>). Also the hop size and the size of every accumulator/output chunk.</dd>
+
+        <dt>signalRingBuffer / sidechainRingBuffer</dt>
+        <dd>Circular, <code>4 × blockSize</code> samples each. Hold the most recent analysis window for the <span class="c-carrier">carrier</span> and <span class="c-modulator">modulator</span> respectively.</dd>
+
+        <dt>signalInsertionIdx / sidechainInsertionIdx</dt>
+        <dd>Ring position of the oldest sample — where the next <code>add_block</code> writes, and the read-origin for <code>unwrap_ring</code>. Reused directly to address the output accumulator.</dd>
+
+        <dt>signalAccumulator / sidechainAccumulator</dt>
+        <dd>Scratch space, <code>blockSize</code> long, that gathers one sample at a time until a full block is ready to commit to the ring.</dd>
+
+        <dt>signalPrimed / sidechainPrimed</dt>
+        <dd>Flips true once the ring has been fully overwritten with real audio at least once (after 4 <code>add_block</code> calls). Gates the very first cross-synthesis call.</dd>
+
+        <dt>analysisWindow</dt>
+        <dd>Periodic Hann window, <code>4 × blockSize</code> samples, applied to both carrier and modulator before <code>cross_synthesize</code>.</dd>
+
+        <dt>outputAccumulator / windowSumAccumulator</dt>
+        <dd>Persistent overlap-add state, same size and indexing as the ring buffers. The first sums windowed signal contributions; the second sums the window weight itself, for normalization.</dd>
+
+        <dt>outputQueue / outputReadIdx</dt>
+        <dd><code>blockSize</code>-long buffer of finished, normalized samples, drained one at a time into the host's output buffer.</dd>
+
+        <dt>alpha</dt>
+        <dd><code>"amount"</code> parameter ÷ 100, clamped to [0, 1]. The cepstral blend ratio passed to <code>cross_synthesize</code>.</dd>
+      </dl>
+    </section>
+
+    <footer>
+      Traces <code class="mono">Source/PluginProcessor.{h,cpp}</code>, <code class="mono">Source/ring_buffer.h</code> and the
+      call surface of <code class="mono">Source/dsp.h</code> as of this writing. Regenerate if the hop/window ratio,
+      accumulator layout, or per-sample ordering changes.
+    </footer>
+  </main>
+</div>
+</body>
+</html>

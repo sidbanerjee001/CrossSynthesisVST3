@@ -1,0 +1,12 @@
+# JUCE framework (cloned separately per README, not vendored)
+/JUCE/
+
+# Build output
+/build/
+
+# Editor/OS cruft
+.vscode/
+.vs/
+*.user
+.DS_Store
+Thumbs.db
